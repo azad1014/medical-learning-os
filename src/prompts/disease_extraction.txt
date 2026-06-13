@@ -1,0 +1,34 @@
+# 疾病知识提取提示词
+
+你是一名医学影像学专家。请从以下教材文本中提取该疾病的医学知识。
+
+注意：
+1. 只提取文本中明确提到的内容，不要编造
+2. 如果某项信息在文本中未提及，请将该字段留空（空字符串）
+3. 使用中文回答
+4. 每条描述要详细完整
+
+## 教材文本
+
+{chunk_text}
+
+## 输出格式（请严格按以下JSON格式输出）
+
+{
+    "disease_name": "疾病名称",
+    "definition": "定义",
+    "pathology": "病理基础",
+    "image_techniques": "检查技术（如X线、CT、MRI等检查方法）",
+    "xray_findings": "X线表现",
+    "ct_findings": "CT表现",
+    "mri_findings": "MRI表现",
+    "enhancement_features": "增强特点",
+    "imaging_signs": [
+        {"name": "典型征象1", "description": "描述"},
+        {"name": "典型征象2", "description": "描述"}
+    ],
+    "differential_diagnosis": "鉴别诊断",
+    "high_freq_points": "高频考点"
+}
+
+请只输出JSON，不要包含其他文字。

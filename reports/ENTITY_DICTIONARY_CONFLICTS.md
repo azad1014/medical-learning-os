@@ -1,0 +1,53 @@
+# ENTITY_DICTIONARY_CONFLICTS.md
+生成时间: 2026-06-12 05:17
+
+## 冲突列表
+总冲突数: 44
+
+### 同名不同类
+- 假性囊肿: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 关节间隙狭窄: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 半月综合征: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 印戒征: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 双管征: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 咖啡豆征: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 囊中囊征: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 室间隔穿孔: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 指状征: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 新月征: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 梳样征: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 激惹征: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 神经出入征: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 空气支气管征: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 肺动脉狭窄: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 轨道征: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 软藤征: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 骨质增生硬化: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 肺实变: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 椎管狭窄: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 乳头回缩: types=['imaging_sign', 'disease'], sources=['db', 'db']
+- 裂隙征: types=['disease', 'imaging_sign'], sources=['db', 'db']
+- 靶征: types=['disease', 'imaging_sign'], sources=['db', 'db']
+
+### 同义不同名
+- 化脓性骨髓炎: names=['慢性化脓性骨髓炎', '化脓性骨髓炎', '急性化脓性骨髓炎']
+- 肝癌: names=['肝癌', '原发性肝癌']
+- 肝细胞癌: names=['原发性肝细胞癌', '肝细胞癌']
+- 心肌梗死: names=['急性心肌梗死', '心肌梗死']
+- 动脉出血: names=['急性动脉出血', '动脉出血']
+- 胰腺炎: names=['急性胰腺炎', '慢性胰腺炎']
+- 肺栓塞: names=['慢性肺栓塞', '肺栓塞']
+- 肺脓肿: names=['肺脓肿', '慢性肺脓肿']
+- 胆囊炎: names=['胆囊炎', '急性胆囊炎', '慢性胆囊炎']
+- 消化道出血: names=['消化道出血', '上消化道出血']
+- 囊肿: names=['囊肿', '良性囊肿']
+- 骨肿: names=['良性骨肿', '骨肿']
+- 蛛网膜下腔出血: names=['蛛网膜下腔出血', '急性蛛网膜下腔出血']
+- 动脉出血性疾病: names=['动脉出血性疾病', '急性动脉出血性疾病']
+- 腹膜后恶性肿瘤: names=['原发性腹膜后恶性肿瘤', '腹膜后恶性肿瘤']
+- 肿瘤: names=['良性肿瘤', '肿瘤', '恶性肿瘤']
+- 脑出血: names=['脑出血', '急性脑出血']
+- 肿块强化征象: names=['良性肿块强化征象', '恶性肿块强化征象']
+- 期血肿: names=['急性期血肿', '慢性期血肿']
+- 出血: names=['出血', '亚急性出血']
+- 肿: names=['恶性肿', '良性肿']

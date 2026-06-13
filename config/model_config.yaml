@@ -1,0 +1,42 @@
+# ============================================
+# Medical Imaging Second Brain - 模型配置
+# ============================================
+
+# 模型供应商: deepseek / openai / ollama
+provider: deepseek
+
+# ----- DeepSeek 配置 -----
+deepseek:
+  api_key: ${DEEPSEEK_API_KEY}
+  base_url: https://api.deepseek.com
+  chat_model: deepseek-v4-flash
+  reasoning_model: deepseek-v4-pro
+  temperature: 0.2
+  top_p: 0.95
+  max_tokens: 8192
+
+# ----- OpenAI 配置 -----
+openai:
+  api_key: ${OPENAI_API_KEY}
+  base_url: https://api.openai.com/v1
+  chat_model: gpt-4o
+  temperature: 0.2
+  top_p: 0.95
+  max_tokens: 8192
+
+# ----- Ollama 配置 -----
+ollama:
+  base_url: http://localhost:11434
+  chat_model: qwen3:14b
+  reasoning_model: deepseek-r1:14b
+  temperature: 0.2
+  top_p: 0.95
+  max_tokens: 8192
+
+# ----- Embedding 配置 -----
+embedding_provider: local
+embedding_model: BAAI/bge-m3
+embedding_dimension: 1024
+
+# ----- 学习模式配置 -----
+learning_mode: 期末考试模式

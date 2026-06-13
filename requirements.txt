@@ -1,0 +1,42 @@
+# ============================================
+# 医学影像学第二大脑 - Python依赖
+# ============================================
+
+# ── 前端 ──
+streamlit>=1.35.0
+
+# ── 数据库 ──
+SQLAlchemy>=2.0.30
+
+# ── PDF解析 ──
+PyMuPDF>=1.24.0
+pdfplumber>=0.11.0
+
+# ── OCR（扫描版PDF，Phase 1暂未使用）──
+# paddlepaddle>=2.6.0
+# paddleocr>=2.8.0
+
+# ── 向量数据库（后续Phase使用）──
+chromadb>=0.5.0
+sentence-transformers>=3.0.0
+
+# ── 知识图谱（后续Phase使用）──
+networkx>=3.3
+
+# ── 导出（后续Phase使用）──
+# openpyxl>=3.1.0
+
+# ── LLM（后续Phase使用）──
+# openai>=1.30.0
+
+# ── 工具 ──
+loguru>=0.7.2
+pydantic-settings>=2.3.0
+httpx>=0.27.0
+
+# ── 测试 ──
+pytest>=8.0.0
+pytest-cov>=5.0.0
+openai>=1.30.0
+
+Pillow>=10.0.0

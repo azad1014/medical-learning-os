@@ -1,0 +1,14 @@
+{
+  "timestamp": "2026-06-13T01:45:18.266035",
+  "elapsed_seconds": 13.3,
+  "phases_run": [
+    "backup",
+    "fix_concepts",
+    "rebuild",
+    "merge",
+    "tree"
+  ],
+  "disease_count": 3794,
+  "concept_count": 71474,
+  "chunk_disease_links": 19787
+}

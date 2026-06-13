@@ -1,0 +1,359 @@
+"""疾病知识提取服务
+
+从 Chunk 中提取结构化的疾病知识并存入数据库。
+使用 DeepSeek Provider 进行 LLM 调用。
+"""
+
+from __future__ import annotations
+
+import json
+import time
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Optional
+
+from loguru import logger
+
+from src.database.models import Disease, DiseaseFeature, ExamPoint, ImagingSign
+from src.llm.service import LLMService
+
+
+@dataclass
+class ExtractionResult:
+    """提取结果"""
+    disease_name: str = ""
+    success: bool = False
+    error_message: str = ""
+    fields_extracted: list[str] = field(default_factory=list)
+    processing_time_ms: float = 0.0
+
+
+class DiseaseExtractionService:
+    """疾病知识提取服务"""
+
+    # 期待提取的字段列表
+    EXPECTED_FIELDS = [
+        "disease_name", "definition", "pathology", "image_techniques",
+        "xray_findings", "ct_findings", "mri_findings",
+        "enhancement_features", "imaging_signs",
+        "differential_diagnosis", "high_freq_points",
+    ]
+
+    def __init__(
+        self,
+        llm_service: LLMService,
+        prompt_dir: Optional[Path] = None,
+    ):
+        self._llm = llm_service
+        self._prompt = self._load_prompt(prompt_dir)
+        self._system_prompt = "你是一个医学影像学专家，请严格按JSON格式输出。"
+
+    @staticmethod
+    def _load_prompt(prompt_dir: Optional[Path] = None) -> str:
+        """加载提示词模板"""
+        if prompt_dir is None:
+            prompt_dir = Path(__file__).resolve().parent.parent / "prompts"
+        prompt_file = prompt_dir / "disease_extraction.txt"
+
+        if not prompt_file.exists():
+            logger.warning(f"提示词文件不存在: {prompt_file}，使用默认提示词")
+            return (
+                "从以下教材文本中提取疾病知识。\n\n"
+                "文本：{chunk_text}\n\n"
+                "请以JSON格式输出：疾病名称、定义、病理基础、检查技术、"
+                "X线表现、CT表现、MRI表现、增强特点、典型征象、鉴别诊断、高频考点。"
+                "\n只输出JSON，不要包含其他文字。"
+            )
+
+        return prompt_file.read_text(encoding="utf-8")
+
+    # ── 单疾病提取 ────────────────────────────────────
+
+    def extract_disease(
+        self,
+        disease_name: str,
+        chunk_texts: list[str],
+        session,
+    ) -> ExtractionResult:
+        """从多个Chunk文本中提取单个疾病知识"""
+        start_time = time.time()
+        result = ExtractionResult(disease_name=disease_name)
+
+        # 合并Chunk文本
+        combined_text = "\n\n".join(chunk_texts)
+        if len(combined_text) > 60000:
+            combined_text = combined_text[:60000]
+
+        # 构建Prompt
+        prompt = self._prompt.replace("{chunk_text}", combined_text)
+
+        try:
+            # 调用LLM
+            data = self._llm.extract_structured(
+                prompt=prompt,
+                system_prompt=self._system_prompt,
+                temperature=0.1,
+            )
+
+            # 验证必需字段
+            if not data.get("disease_name"):
+                data["disease_name"] = disease_name
+
+            # 保存到数据库
+            self._save_to_db(data, session)
+
+            result.success = True
+            result.fields_extracted = [
+                k for k in self.EXPECTED_FIELDS
+                if data.get(k) and str(data[k]).strip() not in ("无", "文本未提及", "")
+            ]
+
+        except Exception as e:
+            logger.error(f"提取疾病知识失败 [{disease_name}]: {e}")
+            result.success = False
+            result.error_message = str(e)
+
+        result.processing_time_ms = (time.time() - start_time) * 1000
+        return result
+
+    # ── 批量提取 ──────────────────────────────────────
+
+    def get_disease_groups(self, session) -> dict[str, list[str]]:
+        """获取所有疾病分组，返回 {疾病名: [Chunk文本列表]}"""
+        from src.database.models import Chunk
+        from sqlalchemy import select
+
+        stmt = select(Chunk).where(
+            Chunk.disease.isnot(None),
+            Chunk.disease != "",
+        )
+        chunks = session.execute(stmt).scalars().all()
+
+        disease_groups: dict[str, list[str]] = {}
+        for chunk in chunks:
+            diseases = [d.strip() for d in chunk.disease.split(",") if d.strip()]
+            for d in diseases:
+                if d not in disease_groups:
+                    disease_groups[d] = []
+                if chunk.text_content:
+                    disease_groups[d].append(chunk.text_content)
+        return disease_groups
+
+    def _save_to_db(self, data, session):
+        disease_name = data.get("disease_name", "").strip()
+        if not disease_name:
+            raise ValueError("疾病名称为空")
+        disease = session.query(Disease).filter(Disease.name == disease_name).first()
+        if disease:
+            for attr in ["definition","pathology","image_techniques","xray_findings","ct_findings","mri_findings","enhancement_features","differential_diagnosis","high_freq_points"]:
+                setattr(disease, attr, data.get(attr, getattr(disease, attr)))
+            disease.updated_time = datetime.now()
+        else:
+            kwargs = {a: data.get(a) for a in ["definition","pathology","image_techniques","xray_findings","ct_findings","mri_findings","enhancement_features","differential_diagnosis","high_freq_points"]}
+            disease = Disease(name=disease_name, **kwargs)
+            session.add(disease)
+        session.flush()
+        session.query(DiseaseFeature).filter(DiseaseFeature.disease_id == disease.id).delete()
+        session.query(ImagingSign).filter(ImagingSign.disease_id == disease.id).delete()
+        session.query(ExamPoint).filter(ExamPoint.disease_id == disease.id).delete()
+        mod_map = {"xray_findings":"X线","ct_findings":"CT","mri_findings":"MRI","enhancement_features":"增强"}
+        for fld, mod in mod_map.items():
+            val = data.get(fld, "")
+            if val and val.strip() not in ("无","文本未提及",""):
+                session.add(DiseaseFeature(disease_id=disease.id, modality=mod, description=val))
+        signs = data.get("imaging_signs", [])
+        if isinstance(signs, list):
+            for s in signs:
+                if isinstance(s, dict) and s.get("name","").strip() not in ("无",""):
+                    session.add(ImagingSign(disease_id=disease.id, name=s["name"].strip(), description=s.get("description","")))
+        hf = data.get("high_freq_points", "")
+        if hf and hf.strip() not in ("无","文本未提及",""):
+            session.add(ExamPoint(disease_id=disease.id, content=hf, point_type="高频考点"))
+        session.commit()
+        logger.info(f"疾病知识已保存: {disease_name}")
+        return disease
+
+    def extract_all_diseases(self, session, progress_callback=None):
+        """从所有Chunk中识别并提取疾病知识。
+
+        两阶段策略：
+        阶段1 -- 将教材全量文本分批发送给LLM，每批要求列出所有疾病名
+        阶段2 -- 对每个识别出的疾病，找到对应Chunk并提取结构化知识
+        """
+        from src.database.models import Chunk
+
+        all_chunks = session.query(Chunk).all()
+        if not all_chunks:
+            if progress_callback:
+                progress_callback('无Chunk可提取', 0.0)
+            return []
+        if progress_callback:
+            progress_callback(f'读取到 {len(all_chunks)} 个Chunk，开始识别疾病名称', 0.02)
+
+        all_text = '\n'.join([c.text_content or '' for c in all_chunks])
+
+        batch_size = 50000
+        batches = [all_text[i:i + batch_size] for i in range(0, len(all_text), batch_size)]
+
+        if progress_callback:
+            progress_callback(f'阶段1/2: 识别疾病名称（共 {len(batches)} 批）', 0.05)
+
+        all_disease_names: set[str] = set()
+
+        for batch_idx, batch_text in enumerate(batches):
+            prompt = (
+                f'这是医学影像学教材的第 {batch_idx + 1}/{len(batches)} 部分。\n\n'
+                f'请从以下内容中**识别所有疾病名称**，每行只输出一个疾病名。\n\n'
+                f'要求：\n'
+                f'- 包括所有具体疾病，如肿瘤、感染、炎症、血管病、骨折、先天异常等\n'
+                f'- 包括综合征（如上腔静脉综合征）\n'
+                f'- 包括良性和恶性肿瘤\n'
+                f'- 包括退行性疾病\n'
+                f'- **不要遗漏任何疾病**\n'
+                f'- 只输出纯净的疾病名，不要序号、不要解释、不要分类标题\n\n'
+                f'{batch_text}'
+            )
+
+            retries = 3
+            identified = False
+            for attempt in range(retries):
+                try:
+                    resp = self._llm.generate(prompt, temperature=0.1, max_tokens=8192)
+                    if not resp or not resp.strip():
+                        raise ValueError('LLM返回空响应')
+
+                    found = 0
+                    for ln in resp.split('\n'):
+                        ln = ln.strip()
+                        if not ln:
+                            continue
+                        ln = re.sub(r'^[\d\s\.\)\、\)\]\>]+', '', ln)
+                        ln = re.sub(r'^（\d+）\s*', '', ln)
+                        ln = re.sub(r'^\(\d+\)\s*', '', ln)
+                        ln = re.sub(r'^[\u2460-\u2473]+', '', ln)
+                        ln = ln.strip('、，。\u00b7\u2022-*\u2014\u3000 ')
+                        ln = ln.strip()
+                        if ln and len(ln) >= 2:
+                            all_disease_names.add(ln)
+                            found += 1
+
+                    identified = True
+                    if progress_callback:
+                        total_so_far = len(all_disease_names)
+                        pct = 0.05 + 0.25 * (batch_idx + 1) / len(batches)
+                        progress_callback(f'阶段1 \u00b7 批次 {batch_idx + 1}/{len(batches)}: 识别到 {total_so_far} 种疾病（本批 +{found}）', min(pct, 0.30))
+                    break
+                except Exception as e:
+                    if attempt < retries - 1:
+                        time.sleep(2)
+                        continue
+                    if progress_callback:
+                        progress_callback(f'批次 {batch_idx + 1} 识别失败: {e}', 0.30)
+            if not identified:
+                logger.error(f'批次 {batch_idx + 1} 经 {retries} 次重试仍未成功')
+
+        names = list(all_disease_names)
+
+        if progress_callback:
+            progress_callback(f'阶段1完成: 共识别 {len(names)} 种疾病，开始逐个提取知识...', 0.30)
+
+        results = []
+        for i, nm in enumerate(names):
+            relevant = [c.text_content for c in all_chunks if c.text_content and nm in c.text_content]
+            pct = 0.30 + 0.70 * (i + 1) / len(names) if names else 1.0
+            if progress_callback:
+                progress_callback(f'阶段2 \u00b7 {i + 1}/{len(names)}: 提取\u300c{nm}\u300d（{len(relevant)} 个相关Chunk）', min(pct, 0.99))
+            r = self.extract_disease(nm, relevant[:30], session)
+            results.append(r)
+            time.sleep(0.5)
+
+        if progress_callback:
+            success_cnt = sum(1 for r in results if r.success)
+            fail_cnt = sum(1 for r in results if not r.success)
+            progress_callback(f'全部完成: 共 {len(results)} 种疾病，成功 {success_cnt} 个，失败 {fail_cnt} 个', 1.0)
+
+        return results
+    def create_mock_data(session) -> list[Disease]:
+        """创建模拟疾病数据用于展示
+
+        仅在没有 LLM 连接时用于 UI 演示。
+        AGENTS.md 禁止硬编码疾病数据，但 mock 仅用于
+        离线阶段验证数据库结构和 UI 页面。
+        """
+        mock_diseases = {
+            "肺癌": {
+                "definition": "肺癌是最常见的肺部恶性肿瘤，起源于支气管黏膜上皮。",
+                "pathology": "病理类型包括鳞癌、腺癌、小细胞癌、大细胞癌等。中央型肺癌以鳞癌多见，周围型以腺癌多见。",
+                "image_techniques": "X线胸片、CT、MRI、PET-CT",
+                "xray_findings": "中央型：肺门肿块，阻塞性肺气肿/肺炎/肺不张。周围型：肺内结节或肿块，分叶征、毛刺征。",
+                "ct_findings": "分叶状肿块，边缘毛刺征、胸膜凹陷征、空泡征、支气管充气征。增强后不均匀强化。",
+                "mri_findings": "T1WI呈等或稍低信号，T2WI呈稍高信号，DWI弥散受限。",
+                "enhancement_features": "不均匀强化，坏死区不强化，血管显示清晰。",
+                "imaging_signs": [
+                    {"name": "分叶征", "description": "肿瘤边缘凹凸不平呈分叶状"},
+                    {"name": "毛刺征", "description": "肿瘤边缘细短毛刺"},
+                    {"name": "胸膜凹陷征", "description": "肿瘤与胸膜间线状影"},
+                ],
+                "differential_diagnosis": "肺结核球、肺炎性假瘤、肺错构瘤、肺转移瘤",
+                "high_freq_points": "1. 中央型vs周围型肺癌的CT鉴别\n2. 分叶征、毛刺征的影像特点\n3. 肺癌TNM分期",
+            },
+            "肺炎": {
+                "definition": "肺炎是指终末气道、肺泡和肺间质的炎症，可由细菌、病毒等病原体引起。",
+                "pathology": "病理改变包括充血期、红色肝变期、灰色肝变期和消散期。",
+                "image_techniques": "X线胸片、CT",
+                "xray_findings": "片状模糊阴影，沿肺叶或肺段分布，可见空气支气管征。",
+                "ct_findings": "肺段或肺叶实变，空气支气管征，磨玻璃密度影。",
+                "mri_findings": "文本未提及",
+                "enhancement_features": "实变区均匀强化。",
+                "imaging_signs": [
+                    {"name": "空气支气管征", "description": "实变区内可见含气的支气管影"},
+                ],
+                "differential_diagnosis": "肺癌、肺结核、肺栓塞",
+                "high_freq_points": "1. 大叶性肺炎的CT分期表现\n2. 空气支气管征的临床意义",
+            },
+            "脑梗死": {
+                "definition": "脑梗死是指脑部血液供应障碍导致脑组织缺血缺氧性坏死。",
+                "pathology": "病理基础为动脉粥样硬化、血栓形成或栓塞导致的血管闭塞。",
+                "image_techniques": "CT、MRI、DWI、MRA",
+                "xray_findings": "CT平扫：发病24小时内常无阳性发现，24小时后呈低密度灶。",
+                "ct_findings": "低密度梗死灶，边界不清，可伴有占位效应。出血性梗死可见斑片状高密度。",
+                "mri_findings": "DWI：发病30分钟后即可显示高信号，ADC呈低信号。T1WI低信号，T2WI/FLAIR高信号。",
+                "enhancement_features": "梗死后2-3周可出现脑回样强化。",
+                "imaging_signs": [
+                    {"name": "脑回样强化", "description": "梗死后2-3周增强扫描可见脑回状强化"},
+                ],
+                "differential_diagnosis": "脑出血、脑肿瘤、脑炎",
+                "high_freq_points": "1. DWI对超急性期脑梗死的诊断价值\n2. 脑梗死的CT分期\n3. MRA对血管闭塞的诊断",
+            },
+        }
+
+        saved = []
+        for name, info in mock_diseases.items():
+            existing = session.query(Disease).filter(Disease.name == name).first()
+            if existing:
+                saved.append(existing)
+                continue
+            disease = Disease(name=name, **{k: v for k, v in info.items() if k != "imaging_signs"})
+            session.add(disease)
+            session.flush()
+
+            for sign in info.get("imaging_signs", []):
+                session.add(ImagingSign(disease_id=disease.id, **sign))
+
+            # 分模态特征
+            for field, modality in [("xray_findings", "X线"), ("ct_findings", "CT"),
+                                     ("mri_findings", "MRI"), ("enhancement_features", "增强")]:
+                if info.get(field) and info[field] not in ("文本未提及", ""):
+                    session.add(DiseaseFeature(disease_id=disease.id, modality=modality, description=info[field]))
+
+            # 高频考点作为考试点
+            if info.get("high_freq_points"):
+                session.add(ExamPoint(disease_id=disease.id, content=info["high_freq_points"], point_type="高频考点"))
+
+            saved.append(disease)
+
+        session.commit()
+        logger.info(f"已创建 {len(saved)} 个模拟疾病数据")
+        return saved

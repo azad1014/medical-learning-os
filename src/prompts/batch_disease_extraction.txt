@@ -1,0 +1,33 @@
+"""
+你是一名医学影像学专家，请从以下教材章节文本中识别并提取所有出现的疾病知识。
+
+要求：
+1. 识别文本中提到的每一种疾病，不要只提取主要疾病
+2. 包括但不限于：肿瘤、炎症、感染、血管病变、先天异常、代谢性疾病、退行性疾病、骨折、创伤、综合征
+3. 每种疾病独立输出，不得合并或省略
+4. 如果某个字段在文本中未提及，填写"文本未提及"
+5. 使用中文回答
+
+教材文本：
+
+{chapter_text}
+
+输出格式（严格JSON数组）：
+[
+    {
+        "disease_name": "疾病名称",
+        "definition": "定义",
+        "pathology": "病理基础",
+        "image_techniques": "检查技术",
+        "xray_findings": "X线表现",
+        "ct_findings": "CT表现",
+        "mri_findings": "MRI表现",
+        "enhancement_features": "增强特点",
+        "imaging_signs": [{"name":"征象名","description":"描述"}],
+        "differential_diagnosis": "鉴别诊断",
+        "high_freq_points": "高频考点"
+    }
+]
+
+只输出JSON数组，不要包含其他文字。
+"""
